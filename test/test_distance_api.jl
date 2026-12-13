@@ -40,7 +40,7 @@ end
     @test !occursin("taxa:", empty_shown)
 
     verbose_output = mktemp() do path, io
-        redirect_stdout(io) do
+        redirect_stderr(io) do
             distance_matrix(["Alpha", "Beta"]; verbose=true, progress=true)
         end
         seekstart(io)

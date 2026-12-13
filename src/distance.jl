@@ -234,9 +234,9 @@ end
 Retrieve two lineages from The Taxonomicon and compute their taxonomic
 hierarchy distance. Returns a named tuple with `distance`, `mrca`,
 `mrca_depth`, `depth_a`, `depth_b`, `taxon_a`, `taxon_b`, and `metric`, or
-`nothing` when either taxon cannot be found. For the Open Tree or NCBI
+`nothing` when either taxon cannot be found. For the other
 taxonomies, resolve the taxa with `taxo_resolve(taxa; source="ott")` (or
-`"ncbi"`) and pass the resolution to [`distance_matrix`](@ref).
+`"ncbi"`, `"gbif"`, `"col"`, `"worms"`, `"itis"`, `"inat"`, `"pbdb"`, `"gtdb"`, `"irmng"`, `"bold"`, `"wikidata"`) and pass the resolution to [`distance_matrix`](@ref).
 
 # Metrics
 
@@ -369,8 +369,8 @@ end
 Retrieve the requested lineages and calculate a symmetric labeled distance
 matrix with the given metric (see `taxo_distance`), recorded in its `metric`
 field. `taxa` may be a vector of names (retrieved from The Taxonomicon), a
-`TaxodistResolution` from any source (`taxo_resolve(taxa; source="ott")` or
-`"ncbi"`) whose stored lineages (and ranks) are reused without retrieval, or a
+`TaxodistResolution` from any source (`taxo_resolve(taxa; source="ott")`,
+`"ncbi"`, `"gbif"`, `"col"`, `"worms"`, `"itis"`, `"inat"`, `"pbdb"`, `"gtdb"`, `"irmng"`, `"bold"`, or `"wikidata"`) whose stored lineages (and ranks) are reused without retrieval, or a
 `TaxodistBundle`
 whose validated stored matrix is returned (`metric` is then ignored).
 Unresolved taxa receive `NaN` in their off-diagonal comparisons.
@@ -509,37 +509,66 @@ function _distance_matrix_from_lineages(labels, lineages; metric::AbstractString
     return TaxonomicDistanceMatrix(Val(:nocopy), values, String.(labels), String(metric))
 end
 
-# Square matrix of distances from an MRCA index. Column `a` is filled from
-# the running minima of `adj` to the right and to the left of the sorted
-# position of lineage `a` (column-wise writes keep the fill cache-friendly).
-# Unresolved lineages give NaN off the diagonal.
-function _pairwise_values(index::_MrcaIndex, missing_mask::AbstractVector{Bool}, metric::Symbol)
-    order, adj, lens = index.order, index.adj, index.lens
-    n_taxa = length(order)
+# Square matrix of distances from an MRCA index, as R's C kernel: for each
+# lineage `a` the depths to all sorted positions follow from two running
+# minima of `adj`; the lower triangle is then filled column by column with
+# sequential writes (the depths are read through `pos`), and mirrored in
+# blocks. The metric is a compile-time constant of the inner loop, and the
+# reciprocal metric reads a table of 1/h (the same quotients, without the
+# division). Unresolved lineages give NaN off the diagonal.
+_pairwise_values(index::_MrcaIndex, missing_mask::AbstractVector{Bool}, metric::Symbol) =
+    _pairwise_values(index, missing_mask, Val(metric))
+
+@inline function _table_metric(h::Int, depth_a::Int, depth_b::Int, ::Val{:reciprocal}, inverse)
+    h > 0 && h == depth_a && h == depth_b && return 0.0
+    return inverse[h + 1]
+end
+
+@inline _table_metric(h::Int, depth_a::Int, depth_b::Int, ::Val{metric}, inverse) where {metric} =
+    _metric_value(h, depth_a, depth_b, metric)
+
+function _pairwise_values(index::_MrcaIndex, missing_mask::AbstractVector{Bool}, metric::Val)
+    adj, pos, lens = index.adj, index.pos, index.lens
+    n_taxa = length(pos)
     values = Matrix{Float64}(undef, n_taxa, n_taxa)
-    @inbounds for p in 1:n_taxa
-        a = order[p]
+    depth = Vector{Int}(undef, n_taxa)
+    inverse = Float64[h == 0 ? Inf : 1.0 / h for h in 0:maximum(lens; init=0)]
+    @inbounds for a in 1:n_taxa
+        p = pos[a]
         length_a = lens[a]
         missing_a = missing_mask[a]
         values[a, a] = 0.0
+        depth[p] = length_a
         running = typemax(Int)
         for q in (p + 1):n_taxa
             running = min(running, adj[q - 1])
-            b = order[q]
-            values[b, a] = missing_a || missing_mask[b] ? NaN :
-                _metric_value(running, lens[b], length_a, metric)
+            depth[q] = running
         end
         running = typemax(Int)
         for q in (p - 1):-1:1
             running = min(running, adj[q])
-            b = order[q]
+            depth[q] = running
+        end
+        for b in (a + 1):n_taxa
             values[b, a] = missing_a || missing_mask[b] ? NaN :
-                _metric_value(running, lens[b], length_a, metric)
+                _table_metric(depth[pos[b]], lens[b], length_a, metric, inverse)
+        end
+    end
+    _mirror_lower!(values)
+    return values
+end
+
+# Copies the strict lower triangle of a square matrix to the upper one, in
+# blocks that fit the cache.
+function _mirror_lower!(values::Matrix{Float64}, block::Int=64)
+    n_taxa = size(values, 1)
+    @inbounds for j0 in 1:block:n_taxa, i0 in j0:block:n_taxa
+        for j in j0:min(j0 + block - 1, n_taxa), i in max(i0, j + 1):min(i0 + block - 1, n_taxa)
+            values[j, i] = values[i, j]
         end
     end
     return values
 end
-
 """
     TaxonomicCrossDistances(values, rows, columns)
 
@@ -598,7 +627,7 @@ function _matrix_input(
     n_taxa = length(labels)
     lineages = Vector{Any}(undef, n_taxa)
     for (i, taxon) in enumerate(taxa)
-        progress && verbose && println("Retrieving lineage $(i)/$(n_taxa): $(labels[i])")
+        progress && verbose && println(stderr, "Retrieving lineage $(i)/$(n_taxa): $(labels[i])")
         if ranks
             lineages[i] = (taxon === nothing || ismissing(taxon)) ? nothing :
                 _ranked_lineage(taxon; verbose=verbose)
@@ -761,7 +790,7 @@ function focal_distances(
     n_taxa = length(taxa)
     for (index, original) in enumerate(taxa)
         taxon = _taxon_label(original)
-        progress && verbose && println("Computing focal distance $(index)/$(n_taxa): $(taxon)")
+        progress && verbose && println(stderr, "Computing focal distance $(index)/$(n_taxa): $(taxon)")
         lineage = isequal(original, focal) ? focal_lineage :
             _lineage_for_metric(original, metric; verbose=verbose)
         if lineage === nothing
@@ -1043,7 +1072,7 @@ end
 Hierarchical clustering of the square dissimilarity matrix `values` (its
 lower triangle is used, as `as.dist()` does in R) with the same algorithm as
 R's `stats::hclust()`, so that heights, merges, and leaf order are identical
-to R's for all eight methods, ties included. Returns a `Clustering.Hclust`.
+to R's for all eight methods, ties included. Returns a [`Hclust`](@ref).
 """
 function _hclust(values::AbstractMatrix{<:Real}, method::AbstractString="complete")
     linkage, iopt = _clustering_method(method)
@@ -1055,7 +1084,63 @@ function _hclust(values::AbstractMatrix{<:Real}, method::AbstractString="complet
     end
     ia, ib, crit = _hclust_merges(diss, n, iopt)
     merges, order = _hclust_order(ia, ib, n)
-    return Clustering.Hclust(merges, crit[1:(n - 1)], order, linkage)
+    return Hclust(merges, crit[1:(n - 1)], order, linkage)
+end
+
+"""
+    Taxodist.Hclust
+
+Result of a hierarchical clustering, with the fields of `Clustering.Hclust`
+(Clustering.jl is no longer a dependency): `merges` (an `(n - 1) × 2` matrix
+in R's `hclust` convention, negative numbers are singletons and positive
+numbers earlier merges), `heights`, `order` (the leaf order of the
+dendrogram), and `linkage` (a `Symbol`). `Taxodist.cutree(h; k=3)` (or
+`h=`) cuts it as R's `cutree()`. With Clustering.jl loaded, `Clustering.Hclust(h)`
+(or `convert(Clustering.Hclust, h)`) converts it, and `Clustering.cutree(h; k=3)`
+works on it directly.
+"""
+struct Hclust{T<:Real}
+    merges::Matrix{Int}
+    heights::Vector{T}
+    order::Vector{Int}
+    linkage::Symbol
+end
+
+"""
+    Taxodist.cutree(hclust::Taxodist.Hclust; k=nothing, h=nothing)
+
+Cut a dendrogram into groups, as R's `stats::cutree()`: give either the number
+of groups `k` (an integer from 1 to the number of leaves) or the height `h` at
+which to cut (merges at a height up to `h` are applied). Returns the group of
+every leaf, a vector of integers numbered in order of first appearance, as R
+does. As in R, cutting at a height requires non-decreasing heights, which the
+`"centroid"` and `"median"` methods can violate. `cutree` is not exported, so
+that it does not clash with Clustering.jl's function of the same name; when
+Clustering.jl is loaded, `Clustering.cutree` also accepts a `Taxodist.Hclust`.
+"""
+function cutree(hclust::Hclust; k::Union{Nothing,Integer}=nothing, h::Union{Nothing,Real}=nothing)
+    n = size(hclust.merges, 1) + 1
+    (k === nothing) == (h === nothing) &&
+        throw(ArgumentError("Either `k` or `h` must be specified, not both."))
+    if k === nothing
+        issorted(hclust.heights) ||
+            throw(ArgumentError("The heights of the dendrogram are not sorted (increasing)."))
+        k = n - count(<=(h), hclust.heights)
+    end
+    1 <= k <= n || throw(ArgumentError("`k` must be between 1 and the number of leaves ($(n))."))
+    leaves = Vector{Vector{Int}}(undef, n - k)
+    group = collect(1:n)
+    for step in 1:(n - k)
+        members = Int[]
+        for side in (hclust.merges[step, 1], hclust.merges[step, 2])
+            side < 0 ? push!(members, -side) : append!(members, leaves[side])
+        end
+        leaves[step] = members
+        group[members] .= n + step
+    end
+    # Number the groups in order of first appearance.
+    labels = Dict{Int,Int}()
+    return Int[get!(labels, id, length(labels) + 1) for id in group]
 end
 
 function _clustering_method(method)
@@ -1082,7 +1167,8 @@ the metric used is recorded in `dist.metric`. `method` is one of R's
 `"ward.D2"`; `"ward"` is accepted for `"ward.D2"` and `"ward_presquared"` for
 `"ward.D"`. The clustering uses a port of R's algorithm, so heights, merges,
 and leaf order equal R's, also when distances are tied. `hclust` is a
-`Clustering.Hclust` (fields `merges`, `heights`, `order`, `linkage`).
+`Taxodist.Hclust` (fields `merges`, `heights`, `order`, `linkage`, as
+`Clustering.Hclust`).
 """
 function taxo_cluster(taxa; method="average", kwargs...)
     linkage, _ = _clustering_method(method)

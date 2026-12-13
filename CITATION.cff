@@ -69,3 +69,86 @@ references:
     year: 2020
     doi: "10.1093/database/baaa062"
     notes: "NCBI Taxonomy (source=\"ncbi\")."
+  - type: dataset
+    title: "GBIF Backbone Taxonomy"
+    authors:
+      - name: "GBIF Secretariat"
+    year: 2023
+    doi: "10.15468/39omei"
+    notes: "GBIF Backbone Taxonomy (source=\"gbif\")."
+  - type: database
+    title: "Catalogue of Life"
+    authors:
+      - family-names: "Banki"
+        given-names: "O."
+      - name: "et al."
+    publisher:
+      name: "Catalogue of Life Foundation"
+      city: "Amsterdam"
+      country: NL
+    url: "https://www.catalogueoflife.org"
+    notes: "Catalogue of Life (source=\"col\"); cite the release DOI recorded in the resolution."
+  - type: database
+    title: "World Register of Marine Species"
+    authors:
+      - name: "WoRMS Editorial Board"
+    url: "https://www.marinespecies.org"
+    doi: "10.14284/170"
+    notes: "WoRMS (source=\"worms\")."
+  - type: database
+    title: "Integrated Taxonomic Information System (ITIS)"
+    authors:
+      - name: "Integrated Taxonomic Information System"
+    url: "https://www.itis.gov"
+    doi: "10.5066/F7KH0KBK"
+    notes: "ITIS (source=\"itis\")."
+  - type: database
+    title: "iNaturalist. Taxonomy"
+    authors:
+      - name: "iNaturalist"
+    url: "https://www.inaturalist.org/taxa"
+    notes: "iNaturalist taxonomy (source=\"inat\"); cite the date of retrieval, the taxonomy changes continually."
+  - type: database
+    title: "The Paleobiology Database"
+    authors:
+      - name: "The Paleobiology Database"
+    url: "https://paleobiodb.org"
+    notes: "Paleobiology Database (source=\"pbdb\"); cite the date of retrieval and the contributors of the data used."
+  - type: article
+    title: "GTDB: an ongoing census of bacterial and archaeal diversity through a phylogenetically consistent, rank normalized and complete genome-based taxonomy"
+    authors:
+      - family-names: "Parks"
+        given-names: "Donovan H."
+    journal: "Nucleic Acids Research"
+    volume: 50
+    start: D785
+    end: D794
+    year: 2022
+    doi: "10.1093/nar/gkab776"
+    notes: "Genome Taxonomy Database (source=\"gtdb\")."
+  - type: database
+    title: "Interim Register of Marine and Nonmarine Genera (IRMNG)"
+    authors:
+      - name: "Rees, Tony (ed.)"
+    url: "https://www.irmng.org"
+    doi: "10.14284/350"
+    notes: "IRMNG (source=\"irmng\")."
+  - type: article
+    title: "BOLD: The Barcode of Life Data System"
+    authors:
+      - family-names: "Ratnasingham"
+        given-names: "Sujeevan"
+      - family-names: "Hebert"
+        given-names: "Paul D. N."
+    journal: "Molecular Ecology Notes"
+    volume: 7
+    start: 355
+    end: 364
+    year: 2007
+    notes: "Barcode of Life Data System (source=\"bold\"); cite the date of retrieval."
+  - type: database
+    title: "Wikidata"
+    authors:
+      - name: "Wikidata contributors"
+    url: "https://www.wikidata.org"
+    notes: "Wikidata (source=\"wikidata\"); cite the date of retrieval, the data change continually."

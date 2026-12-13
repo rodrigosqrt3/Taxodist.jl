@@ -20,5 +20,9 @@ Taxodist.MIN_INTERVAL[] = 0.0
     include("test_metrics.jl")
     include("test_hclust.jl")
     include("test_sources.jl")
+    include("test_taxdump.jl")
     include("test_community.jl")
+    include("test_clean.jl")
+    # Live tests (network): opt-in, never part of the default run.
+    isempty(get(ENV, "TAXODIST_LIVE_TESTS", "")) || include("test_live.jl")
 end

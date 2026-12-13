@@ -9,7 +9,7 @@ function compare_lineages(taxon_a, taxon_b; verbose::Bool=false)
     lineage_b = get_lineage(taxon_b; verbose=verbose)
 
     if lineage_a === nothing || lineage_b === nothing
-        println("Error: Could not retrieve one or both lineages")
+        println(stderr, "Error: Could not retrieve one or both lineages")
         return nothing
     end
 

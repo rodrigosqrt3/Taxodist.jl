@@ -3,14 +3,33 @@
 
 Taxonomic hierarchy distances and lineage analysis. Distances are computed
 from the depth of the most recent common ancestor of ordered lineages, which
-come from one of three taxonomic sources, chosen with
+come from one of several taxonomic sources, chosen with
 `taxo_resolve(taxa; source=...)` or `taxo_bundle(taxa; source=...)`:
 
 - `"taxonomicon"` (default): The Taxonomicon; numeric identifiers (`"50841"`).
 - `"ott"`: the Open Tree of Life reference taxonomy; identifiers `"ott:770309"`.
 - `"ncbi"`: the NCBI Taxonomy; identifiers `"ncbi:9606"`. Requests are spaced
   by at least 0.4 s, or 0.12 s with an API key in the `NCBI_API_KEY`
-  environment variable or `Taxodist.NCBI_API_KEY[]`.
+  environment variable or `Taxodist.NCBI_API_KEY[]`. With an NCBI taxdump set
+  in `Taxodist.NCBI_TAXDUMP[]` (or `TAXODIST_NCBI_TAXDUMP`), it is answered offline.
+- `"gbif"`: the GBIF Backbone Taxonomy; identifiers `"gbif:2436435"`.
+- `"col"`: the Catalogue of Life (ChecklistBank; release set with
+  `Taxodist.COL_DATASET[]`); identifiers `"col:636X2"`, always prefixed.
+- `"worms"`: the World Register of Marine Species; identifiers
+  `"worms:137094"`.
+- `"itis"`: the Integrated Taxonomic Information System; identifiers
+  `"itis:180092"`.
+- `"inat"`: the iNaturalist taxonomy (requests spaced by at least 1 s);
+  identifiers `"inat:43584"`.
+- `"pbdb"`: the Paleobiology Database, strong for fossil taxa; identifiers
+  `"pbdb:38613"`.
+- `"gtdb"`: the Genome Taxonomy Database (Bacteria and Archaea); identifiers
+  `"gtdb:g__Escherichia"`.
+- `"irmng"`: the Interim Register of Marine and Nonmarine Genera; identifiers
+  `"irmng:1206683"`.
+- `"bold"`: the Barcode of Life Data System taxonomy; identifiers `"bold:4523"`.
+- `"wikidata"`: Wikidata taxon items (requests spaced by at least 1 s);
+  identifiers `"wikidata:Q35255"`, always prefixed.
 
 Name-based functions (`get_lineage`, `taxo_distance`, `mrca`, ...) query The
 Taxonomicon; resolutions from any source, and curated lineages from
@@ -24,7 +43,7 @@ citations; please cite the source used as well as the package.
   `get_taxonomicon_id`, `lineage_ranks`, `taxo_search`, `taxo_resolve`,
   `TaxodistResolution`, `summary_counts`, `taxo_from_lineages`,
   `taxonomicon_available`.
-- Sources: `taxo_sources`, `compare_sources`, `TaxodistSourceComparison`.
+- Sources: `taxo_sources`, `taxo_checklists`, `compare_sources`, `TaxodistSourceComparison`.
 - Distances: `taxo_distance`, `mrca`, `distance_matrix`,
   `TaxonomicDistanceMatrix`, `cross_distances`, `TaxonomicCrossDistances`,
   `closest_relative`, `focal_distances`, `lineage_depth`, `check_coverage`.
@@ -56,7 +75,6 @@ citations; please cite the source used as well as the package.
 module Taxodist
 
 using Cascadia
-using Clustering
 using DataFrames
 using Dates
 using Gumbo
@@ -124,20 +142,24 @@ export clear_cache,
        taxo_distinctness,
        taxo_distinctness_test,
        taxo_sources,
+       taxo_checklists,
        TaxodistSourceComparison,
        compare_sources,
        taxo_dissimilarity,
        TaxodistSES,
-       taxo_ses
+       taxo_ses,
+       taxo_clean_names
 
 include("fetch.jl")
 include("distance.jl")
 include("sources.jl")
+include("taxdump.jl")
 include("distinctness.jl")
 include("community.jl")
 include("bundle.jl")
 include("tree.jl")
 include("utils.jl")
+include("clean.jl")
 include("data.jl")
 
 end

@@ -239,7 +239,7 @@ function save_cache(file::Union{Nothing,AbstractString}=nothing)
     open(file, "w") do stream
         JSON3.write(stream, data)
     end
-    println("Cache saved to '$(file)' ($(length(data)) entries).")
+    println(stderr, "Cache saved to '$(file)' ($(length(data)) entries).")
     return String(file)
 end
 
@@ -275,7 +275,7 @@ function _validated_cache(raw)
             ))
             data[key] = _rank_vector(raw_value)
         elseif startswith(key, "src_")
-            # Records of the Open Tree and NCBI taxonomies (see sources.jl).
+            # Records of the external taxonomic sources (see sources.jl).
             data[key] = _source_cache_value(key, raw_value)
         elseif startswith(key, "resolved_lineage_")
             raw_value isa AbstractVector || throw(ArgumentError(
@@ -324,7 +324,7 @@ function load_cache(file::Union{Nothing,AbstractString}=nothing)
         end
     end
     lock(() -> merge!(_taxodist_cache, data), _cache_lock)
-    println("Cache loaded from '$(file)' ($(length(data)) entries).")
+    println(stderr, "Cache loaded from '$(file)' ($(length(data)) entries).")
     return nothing
 end
 
@@ -433,7 +433,7 @@ function _request_html(url::AbstractString; verbose::Bool=false)
         catch error
             _is_network_error(error) || rethrow()
             if attempt == tries
-                verbose && println("Could not reach Taxonomicon: $(sprint(showerror, error))")
+                verbose && println(stderr, "Could not reach Taxonomicon: $(sprint(showerror, error))")
                 return nothing
             end
             _sleep[](min(2^(attempt - 1), 5))
@@ -444,7 +444,7 @@ function _request_html(url::AbstractString; verbose::Bool=false)
             continue
         end
         if response.status != 200
-            verbose && println("Could not reach Taxonomicon (HTTP $(response.status)).")
+            verbose && println(stderr, "Could not reach Taxonomicon (HTTP $(response.status)).")
             return nothing
         end
         return String(response.body)
@@ -540,7 +540,7 @@ const _search_parser = Ref{Function}(_parse_search_results)
 
 function _taxo_search_details(taxon; verbose::Bool=false)
     taxon = _normalise_space(taxon)
-    verbose && println("Searching Taxonomicon for '$(taxon)'...")
+    verbose && println(stderr, "Searching Taxonomicon for '$(taxon)'...")
     safe_taxon = HTTP.URIs.escapeuri(String(taxon))
     url = "http://taxonomicon.taxonomy.nl/TaxonList.aspx?" *
           "subject=Entity&by=ScientificName&search=$(safe_taxon)"
@@ -551,16 +551,16 @@ function _taxo_search_details(taxon; verbose::Bool=false)
         _search_parser[](html)
     catch error
         error isa InterruptException && rethrow()
-        verbose && println("Could not parse the Taxonomicon response: $(sprint(showerror, error))")
+        verbose && println(stderr, "Could not parse the Taxonomicon response: $(sprint(showerror, error))")
         return (status="retrieval_error", results=nothing)
     end
     if isempty(parsed)
-        verbose && println("No matches found.")
+        verbose && println(stderr, "No matches found.")
         return (status="not_found", results=nothing)
     end
 
     results = DataFrame(parsed)
-    verbose && println("Found $(nrow(results)) entries.")
+    verbose && println(stderr, "Found $(nrow(results)) entries.")
     return (status="ok", results=results)
 end
 
@@ -573,9 +573,9 @@ columns `id` (the numeric Taxonomicon ID, usable in [`get_lineage`](@ref),
 [`taxo_resolve`](@ref), and the distance functions) and `name` (the entry as
 shown by The Taxonomicon, with rank and author), or `nothing` when nothing is
 found or the server cannot be reached. Astronomical objects are excluded.
-Only The Taxonomicon is searched; for the Open Tree and NCBI taxonomies, the
-candidates considered by `taxo_resolve(taxa; source="ott")` (or `"ncbi"`) are
-listed in its `candidates` column.
+Only The Taxonomicon is searched; for the other taxonomic sources, the
+candidates considered by `taxo_resolve(taxa; source=...)` are listed in its
+`candidates` column.
 """
 function taxo_search(taxon; verbose::Bool=false)
     return _taxo_search_details(taxon; verbose=verbose).results
@@ -925,7 +925,7 @@ function get_lineage_by_id(taxon_id; clean::Bool=true, verbose::Bool=false)
     cache_key = clean ? clean_key : raw_key
     cached = _cache_lookup(cache_key)
     if cached !== _absent
-        verbose && println("Using cached lineage for ID $(id)")
+        verbose && println(stderr, "Using cached lineage for ID $(id)")
         return copy(cached)
     end
 
@@ -1068,7 +1068,7 @@ function _lookup_taxonomicon_id(taxon; verbose::Bool=false)
     cache_key = "id_$(taxon_name)"
     cached = _cache_lookup(cache_key)
     if cached !== _absent
-        verbose && println("Using cached ID for $(taxon_name)")
+        verbose && println(stderr, "Using cached ID for $(taxon_name)")
         return (id=cached, status=cached === nothing ? "not_found" : "found")
     end
 
@@ -1116,7 +1116,7 @@ function _lookup_taxonomicon_id(taxon; verbose::Bool=false)
 
     final_id = biological[1].id
     _cache_set!(cache_key, final_id)
-    verbose && println("Found $(taxon_name) with ID $(final_id)")
+    verbose && println(stderr, "Found $(taxon_name) with ID $(final_id)")
     return (id=final_id, status="found")
 end
 
@@ -1126,8 +1126,8 @@ end
 Retrieve the lineage of a single taxon name or numeric ID from The
 Taxonomicon, ordered from the root to the taxon. Whitespace is normalized and
 the queried name is located case-insensitively when the lineage is truncated.
-For the Open Tree or NCBI taxonomies, use `taxo_resolve(taxa; source="ott")`
-(or `"ncbi"`); its `lineage` column holds the lineages.
+For the other taxonomic sources, use `taxo_resolve(taxa; source="ott")`
+(or `"ncbi"`, `"gbif"`, `"col"`, `"worms"`, `"itis"`, `"inat"`, `"pbdb"`, `"gtdb"`, `"irmng"`, `"bold"`, `"wikidata"`); its `lineage` column holds the lineages.
 """
 function get_lineage(taxon; clean::Bool=true, verbose::Bool=false)
     (taxon === nothing || ismissing(taxon)) && return nothing
@@ -1141,7 +1141,7 @@ function get_lineage(taxon; clean::Bool=true, verbose::Bool=false)
     if !is_id
         cached = _cache_lookup(resolved_key)
         if cached !== _absent
-            verbose && println("Using cached resolved lineage for $(taxon_name)")
+            verbose && println(stderr, "Using cached resolved lineage for $(taxon_name)")
             return copy(cached)
         end
     end
@@ -1180,14 +1180,23 @@ end
 An auditable table of taxon-resolution decisions. Columns are available as
 properties (for example, `resolution.status`) and the complete `DataFrame` is
 stored in `resolution.data`. Source provenance is retained alongside the
-table.
+table. `resolution.cleaning` holds the `taxo_clean_names()` table when the
+resolution was made with `clean=true`, and is `nothing` otherwise.
+`resolution.fuzzy` holds the names matched approximately (columns `input`,
+`matched`, `distance`; empty when none) when the resolution was made with
+`fuzzy=true`, and is `nothing` otherwise.
 """
 struct TaxodistResolution
     data::DataFrame
     source::String
     source_url::Union{Nothing,String}
     retrieved_at::Union{Nothing,String}
+    cleaning::Union{Nothing,DataFrame}
+    fuzzy::Union{Nothing,DataFrame}
 end
+
+TaxodistResolution(data, source, source_url, retrieved_at) =
+    TaxodistResolution(data, source, source_url, retrieved_at, nothing, nothing)
 
 function Base.getproperty(resolution::TaxodistResolution, name::Symbol)
     if name in fieldnames(TaxodistResolution)
@@ -1237,21 +1246,6 @@ function summary_counts(resolution::TaxodistResolution)
     )
 end
 
-function _empty_resolution_table(; ranks::Bool=false)
-    table = DataFrame(
-        input=String[],
-        resolved_name=Union{Nothing,String}[],
-        id=Union{Nothing,String}[],
-        status=String[],
-        n_candidates=Int[],
-        lineage_depth=Union{Nothing,Int}[],
-        lineage=Union{Nothing,Vector{String}}[],
-        candidates=DataFrame[],
-    )
-    ranks && (table.ranks = Union{Nothing,RankVector}[])
-    return table
-end
-
 _has_rank_field(row) = row isa DataFrameRow ? hasproperty(row, :ranks) : haskey(row, :ranks)
 
 """
@@ -1267,25 +1261,30 @@ function _make_resolution(
     source_url::Union{Nothing,AbstractString}=nothing,
     retrieved_at=missing,
     with_ranks::Union{Nothing,Bool}=nothing,
+    copy_candidates::Bool=true,
+    cleaning::Union{Nothing,DataFrame}=nothing,
+    fuzzy::Union{Nothing,DataFrame}=nothing,
 )
     with_ranks === nothing && (with_ranks = any(_has_rank_field, rows))
-    table = _empty_resolution_table(; ranks=with_ranks)
-    for row in rows
-        record = (
-            input=String(row.input),
-            resolved_name=row.resolved_name === nothing ? nothing : String(row.resolved_name),
-            id=row.id === nothing ? nothing : String(row.id),
-            status=String(row.status),
-            n_candidates=Int(row.n_candidates),
-            lineage_depth=row.lineage_depth === nothing ? nothing : Int(row.lineage_depth),
-            lineage=row.lineage === nothing ? nothing : String.(collect(row.lineage)),
-            candidates=copy(row.candidates),
-        )
-        if with_ranks
-            ranks = _has_rank_field(row) ? row.ranks : nothing
-            record = merge(record, (ranks=ranks === nothing ? nothing : _rank_vector(ranks),))
-        end
-        push!(table, record)
+    # The columns are built directly (a DataFrame `push!` per row is slow for
+    # thousands of rows).
+    optional(value, convert) = value === nothing ? nothing : convert(value)
+    table = DataFrame(
+        input=String[String(row.input) for row in rows],
+        resolved_name=Union{Nothing,String}[optional(row.resolved_name, String) for row in rows],
+        id=Union{Nothing,String}[optional(row.id, String) for row in rows],
+        status=String[String(row.status) for row in rows],
+        n_candidates=Int[Int(row.n_candidates) for row in rows],
+        lineage_depth=Union{Nothing,Int}[optional(row.lineage_depth, Int) for row in rows],
+        lineage=Union{Nothing,Vector{String}}[
+            optional(row.lineage, lineage -> String.(collect(lineage))) for row in rows
+        ],
+        candidates=DataFrame[copy_candidates ? copy(row.candidates) : row.candidates for row in rows],
+    )
+    if with_ranks
+        table.ranks = Union{Nothing,RankVector}[
+            optional(_has_rank_field(row) ? row.ranks : nothing, _rank_vector) for row in rows
+        ]
     end
     return TaxodistResolution(
         table,
@@ -1293,6 +1292,8 @@ function _make_resolution(
         source_url === nothing ? nothing : String(source_url),
         ismissing(retrieved_at) ? _utc_timestamp() :
             retrieved_at === nothing ? nothing : String(retrieved_at),
+        cleaning,
+        fuzzy,
     )
 end
 
@@ -1313,7 +1314,7 @@ end
 
 """
     taxo_resolve(taxa; ambiguity="warn", verbose=false, progress=true, within=nothing,
-                 source="taxonomicon")
+                 source="taxonomicon", clean=false, fuzzy=false, max_distance=2)
 
 Resolve names or numeric Taxonomicon IDs (a vector, or a single string) into
 an auditable batch result. Every input is assigned one of `resolved`,
@@ -1333,12 +1334,46 @@ lineage contains a clade (exact, case-insensitive); names without such a
 candidate are `unresolved`. Numeric IDs are not filtered.
 
 `source` selects the classification: `"taxonomicon"` (The Taxonomicon,
-default), `"ott"` (Open Tree Taxonomy), or `"ncbi"` (NCBI Taxonomy); see
-`taxo_sources()`. Identifiers of the other sources carry a prefix
-(`"ott:770309"`, `"ncbi:9606"`), which may be omitted in the input. Clade
-names depend on the source (e.g. `"Animalia"` in The Taxonomicon, `"Metazoa"`
-in the other two). The resolution records the source and, for the Open Tree
-Taxonomy, its version (`resolution.source`, `resolution.source_url`).
+default), `"ott"` (Open Tree Taxonomy), `"ncbi"` (NCBI Taxonomy), `"gbif"`
+(GBIF Backbone Taxonomy), `"col"` (Catalogue of Life), `"worms"` (World
+Register of Marine Species), `"itis"` (Integrated Taxonomic Information System),
+`"inat"` (iNaturalist), `"pbdb"` (Paleobiology Database), `"gtdb"` (Genome
+Taxonomy Database, Bacteria and Archaea), `"irmng"` (Interim Register of Marine
+and Nonmarine Genera), `"bold"` (Barcode of Life Data System), or `"wikidata"`
+(Wikidata); see `taxo_sources()`. Identifiers of the other
+sources carry a prefix (`"ott:770309"`, `"ncbi:9606"`, `"gbif:2436435"`,
+`"col:636X2"`, `"worms:137094"`, `"itis:180092"`, `"inat:43584"`, `"pbdb:38613"`,
+`"gtdb:g__Escherichia"`, `"irmng:1206683"`, `"bold:4523"`, `"wikidata:Q35255"`), which may be omitted in the input except for
+the alphanumeric Catalogue of Life identifiers (without `"col:"` they are
+names), the GTDB identifiers (names with a rank prefix, which must keep
+`"gtdb:"`), and the Wikidata items (which must keep `"wikidata:"`). GBIF, the Catalogue of Life, ITIS, iNaturalist, PBDB, GTDB,
+BOLD, and Wikidata start lineages at a
+synthetic `"Biota"` node; synonyms resolve to their accepted taxon. Clade names depend on the
+source (e.g. `"Animalia"` in The Taxonomicon, GBIF, the Catalogue of Life, and
+WoRMS, `"Metazoa"` in the Open Tree and NCBI taxonomies). The resolution
+records the source and, for the Open Tree Taxonomy, GBIF, and the Catalogue
+of Life, its version (`resolution.source`, `resolution.source_url`).
+
+With `clean=true`, names are reduced with `taxo_clean_names()` (authorship,
+`cf.`, `sp.`, rank markers, underscores, capitalisation...) before they are
+searched. Identifiers are not touched, and a name that cannot be cleaned is
+searched as written. The result keeps the original inputs, and
+`resolution.cleaning` holds the table of changes (`nothing` when `clean=false`).
+
+With `fuzzy=true`, names that the source does not know are matched
+approximately, so that misspelled names (`"Homo sapiem"`) are resolved.
+Available for every source but `"taxonomicon"`. `"ott"`, `"gbif"`, `"worms"`
+and `"irmng"` match approximately themselves; for the others the GBIF Backbone
+proposes the corrected name (so it needs access to GBIF), which the source then
+looks up exactly (with an offline NCBI taxdump, `"ncbi"` matches approximately
+by itself, without GBIF). The names matched this way are listed in `resolution.fuzzy`
+(columns `input`, `matched`, `distance`; `nothing` when `fuzzy=false`, an empty
+table when no name was matched); every other name is matched exactly, as
+without `fuzzy`.
+`max_distance` (default `2`) is the largest edit distance (insertions,
+deletions and substitutions of characters, ignoring case) between a name and
+its approximate match for the match to be accepted; the services also answer
+with higher taxa or unrelated names, which this keeps out.
 """
 taxo_resolve(taxon::AbstractString; kwargs...) = taxo_resolve([taxon]; kwargs...)
 
@@ -1347,25 +1382,35 @@ function taxo_resolve(
     ambiguity="warn",
     verbose::Bool=false,
     progress::Bool=true,
-    within::Union{Nothing,AbstractString}=nothing,
+    within=nothing,
     source="taxonomicon",
+    clean=false,
+    fuzzy=false,
+    max_distance=2,
 )
+    clean isa Bool || throw(ArgumentError("clean must be true or false."))
+    fuzzy isa Bool || throw(ArgumentError("fuzzy must be true or false."))
+    (max_distance isa Real && !(max_distance isa Bool) && !isnan(max_distance) && max_distance >= 0) ||
+        throw(ArgumentError("max_distance must be one non-negative number."))
     # Exact values only, as in Python (no case folding).
     (ambiguity isa AbstractString && ambiguity in ("warn", "first", "error")) || throw(ArgumentError(
         "ambiguity must be \"warn\", \"first\", or \"error\"; got $(repr(ambiguity)).",
     ))
     policy = String(ambiguity)
     source = _match_source(source)
-    all(taxon -> taxon isa AbstractString, taxa) || throw(ArgumentError(
+    fuzzy && !(source in _FUZZY_SOURCES) && throw(ArgumentError(
+        "Fuzzy matching is not available for the source \"$(source)\". " *
+        "Use one of $(join(["\"$(s)\"" for s in _FUZZY_SOURCES], ", ", " or ")).",
+    ))
+    all(taxon -> taxon isa AbstractString || ismissing(taxon), taxa) || throw(ArgumentError(
         "taxa must be a vector of strings.",
     ))
-    labels = String.(taxa)
-    all(taxon -> !isempty(strip(taxon)), labels) || throw(ArgumentError(
+    all(taxon -> !ismissing(taxon) && !isempty(strip(taxon)), taxa) || throw(ArgumentError(
         "taxa cannot contain missing or empty values.",
     ))
-    within !== nothing && isempty(strip(within)) && throw(ArgumentError(
-        "within must be nothing or one non-empty clade name.",
-    ))
+    labels = String.(taxa)
+    (within === nothing || (within isa AbstractString && !isempty(strip(within)))) ||
+        throw(ArgumentError("within must be NULL or one non-empty clade name."))
     within_clade = within === nothing ? nothing : lowercase(_normalise_space(within))
 
     function failed_record(taxon, status, candidates=_empty_candidates())
@@ -1480,20 +1525,48 @@ function taxo_resolve(
         )
     end
 
-    keys_ = String[_normalise_space(label) for label in labels]
+    query = copy(labels)
+    cleaning = nothing
+    if clean
+        cleaning = taxo_clean_names(labels)
+        for (index, label) in enumerate(labels)
+            # GTDB placeholders ("Escherichia coli_E") are part of the name.
+            if source == "gtdb" && occursin(r"_[A-Z](\s|$)", label)
+                kept = String(strip(label))
+                cleaning.name[index] = kept
+                cleaning.changed[index] = kept != label
+                cleaning.note[index] = "GTDB placeholder kept"
+            end
+            # Identifiers ("9606", "ncbi:9606", "gtdb:g__Escherichia") are not names.
+            occursin(r"^([0-9]+|[A-Za-z]+:.+)$", strip(label)) && continue
+            ismissing(cleaning.name[index]) || (query[index] = cleaning.name[index])
+        end
+    end
+    keys_ = String[_normalise_space(label) for label in query]
     unique_keys = unique(keys_)
     resolved_unique = Dict{String,Any}()
+    fuzzy_table = nothing
     if source == "taxonomicon"
         for (index, key) in pairs(unique_keys)
             resolved_unique[key] = resolve_one(key)
-            progress && println("Resolving taxa [$(index)/$(length(unique_keys))]: $(key)")
+            progress && println(stderr, "Resolving taxa [$(index)/$(length(unique_keys))]: $(key)")
         end
     else
-        records = _resolve_external(
-            unique_keys, source, within_clade, verbose, progress, failed_record,
+        records, matches = _resolve_external(
+            unique_keys, source, within_clade, verbose, progress, failed_record;
+            fuzzy=fuzzy, max_distance=max_distance,
         )
         for (key, record) in zip(unique_keys, records)
             resolved_unique[key] = record
+        end
+        if fuzzy
+            by_key = Dict(match.key => match for match in matches)
+            hits = [by_key[key] for key in keys_ if haskey(by_key, key)]
+            fuzzy_table = DataFrame(
+                input=String[label for (label, key) in zip(labels, keys_) if haskey(by_key, key)],
+                matched=String[hit.matched for hit in hits],
+                distance=Float64[hit.distance for hit in hits],
+            )
         end
     end
     rows = [
@@ -1506,6 +1579,8 @@ function taxo_resolve(
         source=metadata.name,
         source_url=metadata.url,
         with_ranks=true,
+        cleaning=cleaning,
+        fuzzy=fuzzy_table,
     )
 
     ambiguous_rows = findall(==("ambiguous"), result.status)
@@ -1514,10 +1589,14 @@ function taxo_resolve(
             ["$(result.input[i]) ($(result.n_candidates[i]) candidates)" for i in ambiguous_rows],
             ", ",
         )
-        message = "Ambiguous taxon names were resolved using the first candidate: " *
-                  details * ". Inspect taxo_search(), use `within`, or pass numeric IDs explicitly."
-        policy == "error" && throw(ArgumentError(message))
-        policy == "warn" && @warn message
+        policy == "error" && throw(ArgumentError(
+            "Ambiguous taxon names were found: $(details). " *
+            "Inspect taxo_search() and pass numeric IDs to resolve them explicitly.",
+        ))
+        policy == "warn" && @warn(
+            "Ambiguous taxon names were resolved using the first candidate: " *
+            details * ". Inspect taxo_search(), use `within`, or pass numeric IDs explicitly."
+        )
     end
     return result
 end
@@ -1651,7 +1730,10 @@ function _taxo_from_ordered(raw_labels, raw_lineages; ids, source, ranks=nothing
         )
     end for (index, label) in pairs(labels)]
 
-    return _make_resolution(rows; source=source, source_url=nothing, with_ranks=true)
+    # The candidate tables were just created here, so they are not copied again.
+    return _make_resolution(
+        rows; source=source, source_url=nothing, with_ranks=true, copy_candidates=false,
+    )
 end
 
 # Rank vectors aligned with `lineages` from the `ranks` argument of

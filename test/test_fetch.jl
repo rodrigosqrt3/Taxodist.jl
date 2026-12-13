@@ -439,11 +439,14 @@ end
         first = taxo_resolve(["Nereis"]; ambiguity="first", progress=false)
         @test first.status == ["ambiguous"]
         @test first.id == ["2"]
-        @test_throws ArgumentError taxo_resolve(
-            ["Nereis"];
-            ambiguity="error",
-            progress=false,
-        )
+        err = try
+            taxo_resolve(["Nereis"]; ambiguity="error", progress=false)
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin("Ambiguous taxon names were found: Nereis (2 candidates).", err.msg)
+        @test occursin("Inspect taxo_search() and pass numeric IDs", err.msg)
 
         direct = taxo_resolve(["99"]; progress=false)
         failed = taxo_resolve(["404"]; progress=false)

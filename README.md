@@ -6,11 +6,7 @@
 
 `Taxodist.jl` retrieves full hierarchical lineages and computes an ultrametric
 distance between any two taxa: a pair of dinosaurs, a dinosaur and a fungus,
-two species of fly, or an oak tree and a human. Lineages come from one of three
-taxonomic sources: [The Taxonomicon](http://taxonomicon.taxonomy.nl) (the
-default), the [Open Tree Taxonomy](https://tree.opentreeoflife.org/about/taxonomy-version),
-and the [NCBI Taxonomy](https://www.ncbi.nlm.nih.gov/taxonomy), or from
-lineages you supply yourself. Besides pairwise distances and matrices, the
+two species of fly, or an oak tree and a human. Lineages come from [The Taxonomicon](http://taxonomicon.taxonomy.nl) (the default), the [Open Tree Taxonomy](https://tree.opentreeoflife.org/about/taxonomy-version), the [NCBI Taxonomy](https://www.ncbi.nlm.nih.gov/taxonomy) (also offline), the [GBIF Backbone](https://www.gbif.org/dataset/d7dddbf4-2cf0-4f39-9b2a-bb099caae36c), the [Catalogue of Life](https://www.catalogueoflife.org) and the other checklists of ChecklistBank, [WoRMS](https://www.marinespecies.org), and several more taxonomic sources (see `taxo_sources()`), or from lineages you supply yourself. Besides pairwise distances and matrices, the
 package provides classification trees, clustering and ordination, Clarke and
 Warwick's taxonomic distinctness, taxonomic dissimilarities between samples,
 and standardized effect sizes of community relatedness.
@@ -73,6 +69,10 @@ cross_distances(["Tyrannosaurus", "Triceratops"], ["Velociraptor", "Homo"])
 tree = taxo_tree(theropods)
 newick(tree)             # export for Phylo.jl, ape, ete3, ...
 cophenetic(tree)         # equals distance_matrix(theropods)
+
+# Clean field names (authorship, cf., sp., underscores...) before resolving them
+taxo_clean_names(["Panthera leo (Linnaeus, 1758)", "Carex sp.", "homo_sapiens"])
+taxo_clean_names("Salix alba var. vitellina"; level="infraspecific")
 ```
 
 ## Choosing a taxonomic source
@@ -84,17 +84,49 @@ cophenetic(tree)         # equals distance_matrix(theropods)
 | `"taxonomicon"` (default) | The Taxonomicon | numeric (`"50841"`) | `"Biota"` |
 | `"ott"` | Open Tree of Life reference taxonomy | `"ott:770309"` | `"life"` |
 | `"ncbi"` | NCBI Taxonomy | `"ncbi:9606"` | `"cellular organisms"` |
+| `"gbif"` | GBIF Backbone Taxonomy | `"gbif:2436435"` | `"Biota"` (synthetic) |
+| `"col"` | Catalogue of Life (ChecklistBank) | `"col:636X2"` (always prefixed) | `"Biota"` (synthetic) |
+| `"worms"` | World Register of Marine Species | `"worms:137094"` | `"Biota"` |
+| `"itis"` | Integrated Taxonomic Information System | `"itis:180092"` | `"Biota"` (synthetic) |
+| `"inat"` | iNaturalist taxonomy | `"inat:43584"` | `"Biota"` (synthetic) |
+| `"pbdb"` | Paleobiology Database | `"pbdb:38613"` | `"Biota"` (synthetic) |
+| `"gtdb"` | Genome Taxonomy Database (Bacteria and Archaea) | `"gtdb:g__Escherichia"` (always prefixed) | `"Biota"` (synthetic) |
+| `"irmng"` | Interim Register of Marine and Nonmarine Genera | `"irmng:1206683"` | `"Biota"` |
+| `"bold"` | Barcode of Life Data System (v4 taxonomy API) | `"bold:4523"` | `"Biota"` (synthetic) |
+| `"wikidata"` | Wikidata taxon items | `"wikidata:Q35255"` (always prefixed) | `"Biota"` (synthetic, unless the top item is `"Biota"`) |
 
 The resolution records its source (with the version of the Open Tree
-Taxonomy) and works with every function that accepts one: `distance_matrix()`,
+Taxonomy, GBIF, or the Catalogue of Life) and works with every function that accepts one: `distance_matrix()`,
 `cross_distances()`, `taxo_tree()`, `taxo_bundle()`, and, through the matrix,
 the distinctness and community functions. When `source` is set, the prefix may
-be omitted from identifiers in the input. Clade names differ between sources:
-animals are `"Animalia"` in The Taxonomicon and `"Metazoa"` in the other two,
-which matters for `within`.
+be omitted from numeric identifiers in the input, but not from Catalogue of
+Life identifiers, which are alphanumeric (without `"col:"` they are names), nor
+from GTDB identifiers, which are names with a rank prefix, nor from Wikidata
+items (`"wikidata:Q35255"`). Wikidata requests are spaced by at least one
+second; BOLD's v4 taxonomy API is being replaced by a new BOLD portal and may
+be withdrawn. GTDB has only
+Bacteria and Archaea, and its names are looked up directly (genus, family,
+order, class, phylum, domain; a name with a space as a species) because its
+search is by substring and incomplete. Synonyms resolve to their accepted taxon. Clade names differ between sources:
+animals are `"Animalia"` in The Taxonomicon, GBIF, the Catalogue of Life, and
+WoRMS (and ITIS, iNaturalist, and PBDB), and `"Metazoa"` in the Open Tree and NCBI
+taxonomies, which matters for `within`. iNaturalist requests are spaced by at
+least one second, as the service asks. `Taxodist.COL_DATASET[]` (default `"3LR"`, the latest release) pins a
+Catalogue of Life release, or another ChecklistBank dataset by key or by short name (`"wfo"`,
+`"fungorum"`, `"lpsn"`, `"unite"`, `"algaebase"`, `"ioc"`, `"clements"`, `"mdd"`, `"reptiles"`,
+`"fishbase"`, `"eschmeyer"`, `"ictv"`, `"osf"`, `"nemys"`, `"spiders"`, `"ants"`, `"odonata"`, `"collembola"`, `"forams"`, `"ostracoda"`, `"plecoptera"`, `"mollusca"`; case-insensitive).
 
 ```julia
 taxo_sources()     # the sources, their identifier prefixes, licences, and citations
+taxo_checklists("fungorum")  # other checklists of ChecklistBank, for Taxodist.COL_DATASET[]
+
+# Misspelled names (every source but taxonomicon): matched approximately, at most
+# max_distance edits away; ott, gbif, worms and irmng match by themselves, in the
+# others the GBIF Backbone proposes the corrected name (an offline NCBI taxdump
+# matches by itself). The matches are listed in
+# resolution.fuzzy
+res = taxo_resolve(["Homo sapiem", "Quercus roburr"]; source="gbif", fuzzy=true)
+res.fuzzy          # input, matched, distance (nothing when fuzzy=false)
 
 resolution = taxo_resolve(["Homo", "Pan", "Gorilla"]; source="ott")
 distance_matrix(resolution)
@@ -277,7 +309,10 @@ whether The Taxonomicon can be reached.
 Plots.jl is an optional dependency. Run `using Plots` to enable
 `plot_taxodist_cluster()`, `plot_taxodist_ord()`, and `taxo_heatmap()`.
 `taxo_cluster()` reproduces R's `hclust()` exactly (merges, heights, and leaf
-order) for all its linkage methods.
+order) for all its linkage methods; its `hclust` field is a `Taxodist.Hclust`
+with the fields of `Clustering.Hclust`. `Taxodist.cutree(h; k=3)` cuts it as
+R's `cutree()`; after `using Clustering`, `Clustering.Hclust(h)` converts it and
+`Clustering.cutree(h; k=3)` works on it directly.
 
 ## Data sources and citation
 
@@ -297,6 +332,44 @@ resolution and bundle records its source):
   Schoch, C.L. et al. (2020). NCBI Taxonomy: a comprehensive update on
   curation, resources and tools. *Database* 2020: baaa062.
   https://doi.org/10.1093/database/baaa062
+- **GBIF Backbone Taxonomy** (`source="gbif"`; CC BY 4.0): GBIF Secretariat
+  (2023). GBIF Backbone Taxonomy. Checklist dataset
+  https://doi.org/10.15468/39omei
+- **Catalogue of Life** (`source="col"`; CC BY 4.0): Banki, O. et al.
+  Catalogue of Life. Catalogue of Life Foundation, Amsterdam, Netherlands.
+  https://www.catalogueoflife.org (cite the release DOI recorded in the
+  resolution)
+- **World Register of Marine Species** (`source="worms"`; CC BY 4.0): WoRMS
+  Editorial Board. World Register of Marine Species.
+  https://www.marinespecies.org, doi:10.14284/170
+- **Integrated Taxonomic Information System** (`source="itis"`; public
+  domain): ITIS. https://www.itis.gov, doi:10.5066/F7KH0KBK
+- **iNaturalist taxonomy** (`source="inat"`; see the iNaturalist Terms of Use,
+  the API is meant for light use): iNaturalist. Taxonomy.
+  https://www.inaturalist.org/taxa (cite the date of retrieval; the taxonomy
+  changes continually)
+- **The Paleobiology Database** (`source="pbdb"`; CC BY 4.0): The Paleobiology
+  Database. https://paleobiodb.org (cite the date of retrieval and the
+  contributors of the data used)
+- **Genome Taxonomy Database** (`source="gtdb"`; CC BY-SA 4.0): Parks, D.H. et
+  al. (2022). GTDB: an ongoing census of bacterial and archaeal diversity
+  through a phylogenetically consistent, rank normalized and complete
+  genome-based taxonomy. Nucleic Acids Research 50: D785-D794.
+- **Interim Register of Marine and Nonmarine Genera** (`source="irmng"`; CC BY
+  4.0): Rees, T. (ed.) Interim Register of Marine and Nonmarine Genera
+  (IRMNG). https://www.irmng.org, doi:10.14284/350
+- **Barcode of Life Data System** (`source="bold"`; see the BOLD data use
+  policy): Ratnasingham, S. & Hebert, P.D.N. (2007). BOLD: The Barcode of Life
+  Data System. Molecular Ecology Notes 7: 355-364 (cite the date of retrieval)
+- **Wikidata** (`source="wikidata"`; CC0): Wikidata contributors. Wikidata.
+  https://www.wikidata.org (cite the date of retrieval; the data change
+  continually)
+
+For large sets of taxa, or without network, point `Taxodist.NCBI_TAXDUMP[]` (or the
+`TAXODIST_NCBI_TAXDUMP` environment variable) to an NCBI taxdump, a directory with
+`nodes.dmp`, `names.dmp` and `merged.dmp` or the archive `taxdump.tar.gz`/`.zip` from
+<https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/>: `source="ncbi"` is then answered offline, with
+the same lineages and ranks and no rate limit (reading the complete dump takes about 7 s).
 
 The NCBI E-utilities allow three requests per second without an API key and
 ten with one; `Taxodist.jl` stays within these limits (see
@@ -309,3 +382,17 @@ repository" button).
 Found a taxon with an incorrect lineage? Please [open an issue](https://github.com/rodrigosqrt3/Taxodist.jl/issues)
 with the queried names, the source, and the identifiers when available;
 lineage corrections are the most valuable contribution to this package.
+
+The default test run (`Pkg.test()`) is offline: requests are answered from
+recorded fixtures. Opt-in live tests ask every source (except The Taxonomicon)
+for a few well-known taxa and check the structure of the answers; they need
+network access and are never part of the default run:
+
+```julia
+# Pkg.test with the environment variable set (PowerShell: $env:TAXODIST_LIVE_TESTS = "1")
+ENV["TAXODIST_LIVE_TESTS"] = "1"
+ENV["TAXODIST_LIVE_SOURCES"] = "gbif,worms"   # optional: only these sources
+using Pkg; Pkg.test("Taxodist")
+```
+
+or, on their own, `TAXODIST_LIVE_TESTS=1 julia --project=. test/test_live.jl`.

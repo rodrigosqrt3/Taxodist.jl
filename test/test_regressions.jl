@@ -67,7 +67,7 @@ end
     @test isnan(focal.data.distance[3])
 
     progress_output = mktemp() do path, io
-        redirect_stdout(io) do
+        redirect_stderr(io) do
             focal_distances(50841, [1]; verbose=true, progress=true)
         end
         seekstart(io)

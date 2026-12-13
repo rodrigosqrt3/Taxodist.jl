@@ -1,3 +1,215 @@
+# Taxodist.jl 1.2.0
+
+## Breaking changes
+
+- `taxo_cluster()` returns a `Taxodist.Hclust` instead of a
+  `Clustering.Hclust`, because Clustering.jl is no longer a dependency (see
+  Dependencies). The fields are the same (`merges`, `heights`, `order`,
+  `linkage`), so code that reads them is unaffected. Code that dispatches on
+  `Clustering.Hclust` or passes the result to other Clustering.jl functions
+  should load Clustering.jl and convert it with `Clustering.Hclust(h)` (or
+  `convert(Clustering.Hclust, h)`). `Clustering.cutree(h; k=, h=)` works on
+  the result directly, and `Taxodist.cutree()` cuts it without Clustering.jl
+  (see Clustering).
+
+## Fuzzy matching, ChecklistBank checklists and live tests
+
+- `taxo_clean_names()` removes Markdown emphasis, reads a lone `x`/`X` before
+  the genus as a hybrid sign and gives missing ("abbreviated genus") for names
+  such as `H. sapiens`.
+- `taxo_resolve(...; fuzzy=false, max_distance=2)`: with `fuzzy=true`, names
+  that the source does not know are matched approximately in every source but
+  The Taxonomicon (an error there), as in R: `"ott"`, `"gbif"`, `"worms"` and
+  `"irmng"` through their own services, the others by having the GBIF
+  Backbone propose the corrected name, which the source then looks up exactly.
+  With an offline NCBI taxdump, `source="ncbi"` matches approximately by
+  itself, among the names that start with the same letter and whose length
+  differs by at most `max_distance` (the first use builds a cache of the
+  lower-case names). A match is accepted only within `max_distance` edits of the name
+  (case-insensitive edit distance), which keeps out the higher taxa and
+  unrelated names the services also answer with, and it must resolve (also
+  within `within`). The
+  names matched this way are listed in `resolution.fuzzy` (`input`, `matched`,
+  `distance`; `nothing` when `fuzzy=false`, empty when none matched).
+  `TaxodistResolution` gains the field `fuzzy`. The argument messages say
+  "true or false" instead of R's "TRUE or FALSE".
+- `taxo_checklists(query=nothing; limit=20)` lists the checklists of
+  ChecklistBank (title, version, size, licence, DOI...), to choose a value of
+  `Taxodist.COL_DATASET[]`.
+- `Taxodist.COL_DATASET[]` (and `TAXODIST_COL_DATASET`) accepts short names:
+  "wfo", "fungorum", "lpsn", "unite" (DNA-based fungal species, CC BY),
+  "algaebase" (2021 release, CC BY-NC), "ioc" (IOC World Bird List),
+  "clements" (eBird/Clements), "mdd" (mammals), "reptiles", "fishbase",
+  "eschmeyer" (Catalog of Fishes), "ictv" (virus species), "osf" (Orthoptera
+  Species File) and "nemys" (nematodes)
+  and "spiders" (World Spider Catalog), "ants" (AntCat), "odonata", "collembola", "forams", "ostracoda", "plecoptera" and "mollusca" (MolluscaBase).
+- Opt-in live tests (`test/test_live.jl`, run with `TAXODIST_LIVE_TESTS=1`,
+  optionally `TAXODIST_LIVE_SOURCES=gbif,worms`); see the README.
+- The shared test fixtures are synchronised with R's.
+- Parity fixes with R: fuzzy matching runs only for names the source does not
+  know (a name found outside `within` is not a misspelling) and keeps only the
+  closest candidates (ties stay ambiguous); `resolution.fuzzy$distance` is a
+  `Float64`. With `clean=true` and `source="gtdb"`, placeholder suffixes such
+  as `Escherichia coli_E` are kept (note `GTDB placeholder kept`) and the
+  identifier check is case-insensitive. `taxo_clean_names()` treats NBSP and
+  the typographic spaces as spaces, gives `missing` ("no genus") for names that
+  start with a bracket or whose genus is `x`, `sp`, `spp` or `indet`, drops
+  trailing commas and semicolons, removes a leading or lone `×` and an
+  upper-case `X` hybrid sign (note `hybrid sign removed`). The taxdump index
+  watches `nodes.dmp`, `names.dmp` and `merged.dmp`. `ambiguity="error"` uses
+  R's message; `missing` in `taxa` and invalid `query`, `limit` and `within`
+  give an `ArgumentError` with R's messages.
+
+### Fixes
+
+- Fuzzy matching in WoRMS and IRMNG measures the distance also against the
+  name of the record matched (the synonym written), not only against the
+  accepted name: `distance` is the smaller of the two, so a misspelled
+  synonym of a very different accepted name is no longer discarded. The
+  candidate is still the accepted taxon. The record name is kept in the cache
+  (`src_worms_fuzzy_*`, `src_irmng_fuzzy_*`); cache files written before this
+  fix still load, and measure the accepted name only.
+
+## IRMNG, BOLD and Wikidata sources
+
+- `source="irmng"` (Interim Register of Marine and Nonmarine Genera, with
+  fossil and non-marine genera that WoRMS lacks), `"bold"` (Barcode of Life
+  Data System, through the v4 taxonomy API, which BOLD plans to replace) and
+  `"wikidata"` (the taxon items of Wikidata, a very deep classification with
+  many unranked clades, read with the Wikidata Query Service) in
+  `taxo_resolve()`, `taxo_bundle()`, `compare_sources()` and `taxo_sources()`
+  (now 13 rows), as in R. WoRMS and IRMNG share one Aphia implementation, with
+  the same behaviour and messages as before for WoRMS. IRMNG lineages start at
+  its own root `"Biota"`; BOLD lineages add the division of the taxon, without
+  a rank, below a synthetic `"Biota"` node; Wikidata lineages follow the
+  lowest item number among several parents, treat the rank `"clade"` as no
+  rank, and get the synthetic root only when the top node is not `"Biota"`.
+  Wikidata identifiers (`wikidata:Q35255`) must keep their prefix, and
+  Wikidata requests are spaced by at least one second. The shared fixtures
+  cover the new sources.
+
+## GTDB source
+
+- `source="gtdb"` (Genome Taxonomy Database, Bacteria and Archaea) in
+  `taxo_resolve()`, `taxo_bundle()`, `compare_sources()` and `taxo_sources()`
+  (now ten rows), as in R. Names are looked up directly in the GTDB API (its
+  search is by substring and truncated) as genus, family, order, class, phylum
+  or domain (a name with a space, as a species); an HTTP 404 means the name is
+  absent, any other failure or malformed answer is a `retrieval_error`.
+  Identifiers keep their rank prefix (`gtdb:g__Escherichia`) and `gtdb:`;
+  lineages start at a synthetic `"Biota"` node. Licence CC BY-SA 4.0.
+
+## Cleaning names in resolutions
+
+- `taxo_resolve(...; clean=false)`: with `clean=true`, names are reduced with
+  `taxo_clean_names()` before they are searched, as in R. Identifiers are not
+  cleaned and a name that cannot be cleaned is searched as written. The
+  `input` column keeps the original inputs and `resolution.cleaning` holds the
+  table of changes (`nothing` when `clean=false`).
+
+## Cleaning names
+
+- `taxo_clean_names(x; level="species")` cleans scientific names before they
+  are resolved, as R's `taxo_clean_names()`: it removes authorship, years,
+  parenthesised text, qualifiers (`cf.`, `aff.`, `nr.`, `?`), hybrid signs and
+  underscores, fixes capitalisation, and reduces open nomenclature (`sp.`,
+  `spp.`, `indet.`) and bare genera to the genus. `level` is `"species"`,
+  `"genus"` or `"infraspecific"` (keeps the subspecies/variety epithet without
+  the rank marker). It returns a `DataFrame` with `input`, `name`, `rank`,
+  `changed` and `note` (same strings as R); `missing`, blank and unusable names
+  give a `missing` name. Offline; it does not check that the name exists.
+
+## New taxonomic sources
+
+- `source="gbif"` (GBIF Backbone Taxonomy), `"col"` (Catalogue of Life, through
+  ChecklistBank) and `"worms"` (World Register of Marine Species) in
+  `taxo_resolve()`, `taxo_bundle()`, `compare_sources()` and `taxo_sources()`
+  (now six rows), as in R. Identifiers carry the prefixes `gbif:`, `col:` and
+  `worms:`; the prefix is optional for the numeric GBIF and WoRMS identifiers,
+  but Catalogue of Life identifiers are alphanumeric and always need `col:`
+  (otherwise the input is a name). GBIF and the Catalogue of Life lineages
+  start at a synthetic `"Biota"` node; WoRMS is rooted at `"Biota"`. Synonyms
+  resolve to their accepted taxon. The GBIF backbone version (publication
+  date) and the Catalogue of Life release (title, version, DOI) are recorded in
+  the resolution. `Taxodist.COL_DATASET[]` (default `"3LR"`) pins a Catalogue
+  of Life release. The shared fixtures (`test/fixtures/sources`) now cover
+  these sources and check R, Python and Julia.
+- Source ranks recorded as `"unranked"` are `missing`, like `"no rank"`.
+
+## Three more sources: ITIS, iNaturalist and the Paleobiology Database
+
+- `source="itis"` (Integrated Taxonomic Information System, Solr service),
+  `"inat"` (iNaturalist taxonomy; requests are spaced by at least one second)
+  and `"pbdb"` (Paleobiology Database, with unranked clades) in
+  `taxo_resolve()`, `taxo_bundle()`, `compare_sources()` and `taxo_sources()`
+  (now nine rows), as in R. Identifiers carry the prefixes `itis:`, `inat:`
+  and `pbdb:` (optional for the numeric identifiers); lineages start at a
+  synthetic `"Biota"` node. Synonyms (ITIS, PBDB) and inactive taxa
+  (iNaturalist) resolve to their accepted or replacement taxon. Malformed
+  answers are failed requests (`"retrieval_error"`). The shared fixtures cover
+  the new sources.
+## Offline NCBI Taxonomy
+
+- `source="ncbi"` is answered offline from an NCBI taxdump when the
+  `TAXODIST_NCBI_TAXDUMP` environment variable or `Taxodist.NCBI_TAXDUMP[]`
+  names one: the directory with `nodes.dmp`, `names.dmp` (and `merged.dmp`), or a
+  `taxdump.tar.gz`/`.tgz`/`.zip` archive (extracted with the system `tar` or
+  `unzip` into a temporary directory, so no dependency is added). No network, no
+  rate limit; names, lineages, ranks and candidates equal the online ones (shared
+  fixture), merged identifiers answer with the taxon they were merged into, and
+  the source is "NCBI Taxonomy (taxdump YYYY-MM-DD)". The complete dump (3.0
+  million taxa, 5.3 million names) is read in about 7 s, once per session (again
+  when a file changes).
+
+## Speed
+
+- `taxo_from_lineages()` builds its table column by column instead of pushing
+  one row at a time (about 3 times faster for 2000 lineages), with identical
+  results.
+- `distance_matrix()` fills the lower triangle with sequential writes, a
+  compile-time metric and a table of reciprocals (as R's C kernel does) and
+  mirrors it in blocks: about twice as fast for 2000 to 4000 taxa, with
+  identical values.
+
+## Dependencies
+
+- Clustering.jl is no longer a dependency: it was only used for the result
+  type of `taxo_cluster()`, which is now `Taxodist.Hclust` with the same
+  fields (`merges`, `heights`, `order`, `linkage`); see Breaking changes.
+  Clustering.jl is a weak dependency instead (see Clustering below).
+
+## Standardization with the R package
+
+- The Catalogue of Life release is also read from the `TAXODIST_COL_DATASET`
+  environment variable (when set and non-empty, it takes precedence over
+  `Taxodist.COL_DATASET[]`; default `"3LR"`), with the same validation.
+- Malformed or unexpected JSON from OTT, NCBI, GBIF, the Catalogue of Life and
+  WoRMS (a wrong type, a missing required field such as `scientificname`,
+  `parentId` or `canonicalName`, a classification entry without name or id, a
+  body that is not an array where a list is expected) is a failed request: the
+  candidates or lineage are `nothing` and the status is `"retrieval_error"`;
+  no `KeyError` or `MethodError` escapes `taxo_resolve()`. A missing optional
+  `rank` is a missing rank.
+- Diagnostic output (`verbose` and `progress` messages, the "Could not retrieve
+  lineages" notice, `save_cache()` and `load_cache()` messages) is written to
+  `stderr`, like R's cli messages; displays (`show`, `cache_info()`,
+  `compare_lineages()`) stay on `stdout`.
+- The user agent is `taxodist/<version> (Julia; +https://taxodist.github.io)`,
+  as R's `taxodist/<version> (R; +https://taxodist.github.io)`.
+- p-values of `compare_sources()` come from Mantel permutations that cannot
+  reproduce R's (or Python's) random number streams: for the same seed they are
+  not equal across languages (the correlations are).
+
+## Clustering
+
+- `Taxodist.cutree(h; k=, h=)` cuts a `Taxodist.Hclust` as R's `cutree()`
+  (groups numbered by first appearance; cutting by height needs increasing
+  heights). It is not exported, to avoid a clash with `Clustering.cutree`.
+- With Clustering.jl loaded (a weak dependency, through the package extension
+  `TaxodistClusteringExt`), `Clustering.Hclust(h)` and
+  `convert(Clustering.Hclust, h)` convert a result of `taxo_cluster()`, and
+  `Clustering.cutree(h; k=, h=)` works on it directly.
+
 # Taxodist.jl 1.1.0
 
 ## New taxonomic sources
@@ -29,7 +241,7 @@
 
 ## Community analyses
 
-- `taxo_dissimilarity()` computes the taxonomic dissimilarities Γ+ and Θ+ of
+- `taxo_dissimilarity()` computes the taxonomic dissimilarities Î“+ and Î˜+ of
   Clarke, Somerfield and Chapman (2006) between samples, returned as a
   `TaxonomicDistanceMatrix` between samples whose new `method` field records
   the index and whose `metric` records the metric of the taxon distances. They
@@ -63,7 +275,7 @@
   neighbouring lineages between them, so the depths from one taxon to all
   others take two running minima instead of a node-by-node comparison of
   every pair. Results are identical. On 5000 synthetic taxa a square matrix
-  takes about 0.22-0.25 s instead of 0.41-0.65 s, and a 2500 × 2500
+  takes about 0.22-0.25 s instead of 0.41-0.65 s, and a 2500 Ã— 2500
   `cross_distances()` 0.2 s instead of 1.7 s.
 
 ## Clustering
@@ -155,8 +367,8 @@ written by this version.
   `TaxonomicDistanceMatrix` gains a `metric` field (R's `"method"`
   attribute), and `taxo_distance()` results a `metric` element.
 - **Taxonomic distinctness.** `taxo_distinctness()` computes Warwick and
-  Clarke's Δ, Δ*, Δ+, Λ+, and SΔ+ from presence or abundance data (agreeing
-  with `vegan::taxondive()`); `taxo_distinctness_test()` compares Δ+ and Λ+
+  Clarke's Î”, Î”*, Î”+, Î›+, and SÎ”+ from presence or abundance data (agreeing
+  with `vegan::taxondive()`); `taxo_distinctness_test()` compares Î”+ and Î›+
   of a sample with random samples from a master list (`rng` keyword).
 - `taxonomicon_available()` reports whether The Taxonomicon can be reached,
   with a short timeout, as in R.
@@ -173,7 +385,7 @@ written by this version.
   (`#ctl00_cphTabContent_divHierarchy`) instead of its text: each node is the
   bold scientific name of a row, rows after the page's own taxon are dropped,
   and the page subject is appended when its own row is missing. Author
-  strings, rank labels, `[plesion]`/`Anamorph genus` labels, and the `‡`
+  strings, rank labels, `[plesion]`/`Anamorph genus` labels, and the `â€¡`
   marker no longer leak into or remove nodes (e.g. `"Passeres (C."`), and
   clades such as `Terrestrornithes` are no longer lost. **Distances can
   differ from earlier versions.**
@@ -183,7 +395,7 @@ written by this version.
   the queried name.
 - Pages without the hierarchy block are parsed from text exactly as in R:
   the scientific name is extracted from the start of each line (handling
-  `de`, `van der`, `d'`, `Özdikmen`, `R.Br. ex`, ...), qualified prefixes
+  `de`, `van der`, `d'`, `Ã–zdikmen`, `R.Br. ex`, ...), qualified prefixes
   (`[crown]`, `[plesion]`, `[stem]`) and rank prefixes require whitespace
   after the rank, the cutoff at the page subject is case-sensitive, and the
   page text is split into lines like R/libxml2 (the extra line breaks Julia
@@ -366,3 +578,4 @@ correspondence between the three implementations.
   with the Python implementation and generated from the R `taxobase` object.
 - Added cross-platform GitHub Actions, Codecov reporting, and citation
   metadata.
+
